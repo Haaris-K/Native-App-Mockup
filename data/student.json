@@ -1,0 +1,105 @@
+{
+  "studentProfile": {
+    "name": "Alex Jordan",
+    "program": "Multimedia Design & Development",
+    "skills": ["HTML", "CSS", "JavaScript", "UI/UX Design", "Figma"],
+    "availableSkills": [
+      "HTML",
+      "CSS",
+      "JavaScript",
+      "UI/UX Design",
+      "Figma",
+      "Python",
+      "SQL",
+      "Illustrator",
+      "Photoshop",
+      "Premiere Pro",
+      "Copywriting",
+      "Testing"
+    ]
+  },
+  "grades": [
+    {
+      "code": "MMDD 201",
+      "title": "Interactive Web Development",
+      "term": "Fall 2026",
+      "percentage": 91,
+      "letter": "A+"
+    },
+    {
+      "code": "MMDD 204",
+      "title": "Mobile UX & Prototyping",
+      "term": "Fall 2026",
+      "percentage": 87,
+      "letter": "A"
+    },
+    {
+      "code": "MMDD 210",
+      "title": "Visual Systems & Layout",
+      "term": "Fall 2026",
+      "percentage": 84,
+      "letter": "A-"
+    },
+    {
+      "code": "MMDD 215",
+      "title": "Digital Storytelling & Media",
+      "term": "Fall 2026",
+      "percentage": 79,
+      "letter": "B+"
+    },
+    {
+      "code": "COMM 200",
+      "title": "Professional Portfolio Practice",
+      "term": "Fall 2026",
+      "percentage": 88,
+      "letter": "A"
+    }
+  ],
+  "blackboardAssignments": [
+    {
+      "id": "bb-1",
+      "title": "Transit Companion Mobile Prototype",
+      "course": "MMDD 204 - Mobile UX & Prototyping",
+      "date": "Nov 2026",
+      "description": "Mid-fidelity iPhone wireframe prototype helping Toronto commuters check real-time bus arrivals and accessible routes.",
+      "skills": ["Figma", "UI/UX Design"],
+      "fromBlackboard": true,
+      "teacherFeedback": "Strong information hierarchy and clear tab navigation. Next step: document your user testing iterations in your portfolio.",
+      "isGroupProject": false,
+      "groupDetails": "",
+      "myContribution": "",
+      "processNotes": "",
+      "processAttachments": []
+    },
+    {
+      "id": "bb-2",
+      "title": "Responsive Event Microsite",
+      "course": "MMDD 201 - Interactive Web Development",
+      "date": "Oct 2026",
+      "description": "Built a multi-section campus showcase website using semantic HTML, Flexbox/Grid CSS, and vanilla JavaScript filtering.",
+      "skills": ["HTML", "CSS", "JavaScript"],
+      "fromBlackboard": true,
+      "teacherFeedback": "Clean, readable code and smooth filter interactions. Be sure to highlight which components you coded yourself.",
+      "isGroupProject": true,
+      "groupDetails": "Team of 3 students",
+      "myContribution": "",
+      "processNotes": "",
+      "processAttachments": []
+    },
+    {
+      "id": "bb-3",
+      "title": "Minimalist Editorial Grid System",
+      "course": "MMDD 210 - Visual Systems & Layout",
+      "date": "Oct 2026",
+      "description": "Typographic hierarchy and modular grid layout study designed for mobile and tablet reading viewports.",
+      "skills": ["UI/UX Design", "Figma"],
+      "fromBlackboard": true,
+      "teacherFeedback": "Great contrast and spacing rhythm. Attaching your early thumbnail sketches will make this case study stand out to employers.",
+      "isGroupProject": false,
+      "groupDetails": "",
+      "myContribution": "",
+      "processNotes": "",
+      "processAttachments": []
+    }
+  ]
+}

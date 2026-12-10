@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Humber Career Connect+ (Prototype)</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+
+<body>
+  <!-- Outer wrapper centers the iPhone-style frame on desktop -->
+  <div class="prototype-stage">
+    <div class="iphone-frame" role="application" aria-label="Humber Career Connect+ Mobile Prototype">
+
+      <!-- iPhone Status Bar & Notch Placeholder -->
+      <header class="iphone-status-bar">
+        <span class="status-time">9:41</span>
+        <div class="dynamic-island" aria-hidden="true"></div>
+        <span class="status-icons" aria-hidden="true">5G &bull; 100%</span>
+      </header>
+
+      <!-- Top App Navigation Header (Hidden on Login/Onboarding) -->
+      <div id="app-top-bar" class="app-top-bar hidden">
+        <div class="top-bar-left">
+          <span class="mini-logo">H+</span>
+          <h1 id="page-title" class="page-title">Jobs</h1>
+        </div>
+        <span id="portal-badge" class="badge">Student</span>
+      </div>
+
+      <!-- Main Scrollable Screen Area -->
+      <main id="app-content" class="app-content">
+
+        <!-- 1. LOGIN SCREEN -->
+        <section id="view-login" class="screen">
+          <div class="login-hero">
+            <div class="logo-placeholder" aria-label="Humber Logo Placeholder">
+              <span class="logo-mark">H</span>
+              <span class="logo-sub">HUMBER</span>
+            </div>
+            <h1 class="app-name">Humber Career Connect+</h1>
+            <p class="muted-text">Mid-Fidelity Mobile Prototype</p>
+          </div>
+
+          <!-- Student vs Employer Portal Toggle -->
+          <div class="segmented-control" role="tablist" aria-label="Portal Type">
+            <button type="button" id="btn-portal-student" class="segment-btn active" data-portal="student">
+              Student Portal
+            </button>
+            <button type="button" id="btn-portal-employer" class="segment-btn" data-portal="employer">
+              Employer Portal
+            </button>
+          </div>
+
+          <form id="login-form" class="card stack-sm">
+            <div class="form-group">
+              <label id="login-id-label" for="login-id">Student Number</label>
+              <input type="text" id="login-id" placeholder="e.g. N01234567" required />
+            </div>
+
+            <div class="form-group">
+              <label for="login-password">Password</label>
+              <input type="password" id="login-password" placeholder="Enter password" required />
+            </div>
+
+            <p id="login-error" class="error-text hidden"></p>
+
+            <button type="submit" id="login-submit-btn" class="btn btn-primary btn-full">
+              Sign In to Student Portal
+            </button>
+
+            <p class="helper-note">
+              Prototype tip: Enter any ID and password to test the flow.
+            </p>
+          </form>
+        </section>
+
+        <!-- 2. BLACKBOARD & GRADES ONBOARDING SCREEN -->
+        <section id="view-onboarding" class="screen hidden">
+          <div class="card stack-md onboarding-card">
+            <div class="placeholder-box">[Blackboard + Grades Sync]</div>
+            <h2>Connect Your Grades &amp; Blackboard Work?</h2>
+            <p class="muted-text">
+              Syncing your Humber Blackboard account imports your current grades and turns your graded school
+              assignments (with teacher feedback) into starter portfolio pieces.
+            </p>
+
+            <ul class="simple-list">
+              <li>Shows your grades on the <strong>Grades</strong> page</li>
+              <li>Auto-fills <strong>Portfolio</strong> with assignments &amp; teacher feedback</li>
+              <li>You can always change this later or skip for now</li>
+            </ul>
+
+            <div class="stack-sm">
+              <button type="button" id="btn-connect-bb-now" class="btn btn-primary btn-full">
+                Connect Grades &amp; Blackboard
+              </button>
+              <button type="button" id="btn-skip-bb" class="btn btn-secondary btn-full">
+                Don't Connect (Continue Without)
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. JOBS PAGE (5 per page, 15 offers, program filter, auto-apply) -->
+        <section id="view-jobs" class="screen hidden">
+          <!-- Auto-Apply Banner -->
+          <div class="card stack-sm">
+            <div class="row-between">
+              <div>
+                <strong>Quick Auto-Apply</strong>
+                <p id="user-skills-summary" class="small-muted"></p>
+              </div>
+            </div>
+            <button type="button" id="btn-auto-apply" class="btn btn-primary btn-full">
+              Auto-Apply to Jobs Matching My Skills
+            </button>
+            <p id="auto-apply-feedback" class="status-banner hidden"></p>
+          </div>
+
+          <!-- Filter by Humber Program -->
+          <div class="filter-bar">
+            <label for="job-program-filter">Filter by Humber Program</label>
+            <select id="job-program-filter">
+              <option value="all">All Humber Programs</option>
+              <option value="Multimedia Design &amp; Development">Multimedia Design &amp; Development</option>
+              <option value="Computer Programming">Computer Programming</option>
+              <option value="Graphic Design">Graphic Design</option>
+              <option value="Business &amp; Marketing">Business &amp; Marketing</option>
+              <option value="Film &amp; Television">Film &amp; Television</option>
+            </select>
+          </div>
+
+          <div class="row-between list-meta">
+            <span id="jobs-count-label" class="small-muted">Showing 1–5 of 15</span>
+            <button type="button" id="btn-go-post-job" class="link-btn">+ Post Student Job</button>
+          </div>
+
+          <!-- Job Cards Container -->
+          <div id="jobs-list" class="stack-sm"></div>
+
+          <!-- Pagination (5 per page) -->
+          <div id="jobs-pagination" class="pagination-bar">
+            <button type="button" id="btn-prev-page" class="btn btn-secondary btn-sm">Prev</button>
+            <span id="page-indicator" class="small-muted">Page 1 of 3</span>
+            <button type="button" id="btn-next-page" class="btn btn-secondary btn-sm">Next</button>
+          </div>
+        </section>
+
+        <!-- 4. POST YOUR OWN JOB OFFER PAGE (Student Job Posting) -->
+        <section id="view-post-job" class="screen hidden">
+          <button type="button" id="btn-back-employer" class="link-btn hidden">&larr; Back to Employer Portal</button>
+          <div class="card stack-sm">
+            <h2>Post a Student Job Offer</h2>
+            <p class="muted-text">
+              Need a collaborator, freelance help, or campus project partner? Fill out the standard job expectations
+              below.
+            </p>
+          </div>
+
+          <form id="post-job-form" class="card stack-sm">
+            <div class="form-group">
+              <label for="post-title">Job Title *</label>
+              <input type="text" id="post-title" placeholder="e.g. Student Video Editor Needed" required />
+            </div>
+
+            <div class="form-group">
+              <label for="post-company">Student / Project / Team Name *</label>
+              <input type="text" id="post-company" placeholder="e.g. Capstone Film Crew" required />
+            </div>
+
+            <div class="form-group">
+              <label for="post-program">Related Humber Program *</label>
+              <select id="post-program" required>
+                <option value="Multimedia Design &amp; Development">Multimedia Design &amp; Development</option>
+                <option value="Computer Programming">Computer Programming</option>
+                <option value="Graphic Design">Graphic Design</option>
+                <option value="Business &amp; Marketing">Business &amp; Marketing</option>
+                <option value="Film &amp; Television">Film &amp; Television</option>
+              </select>
+            </div>
+
+            <div class="two-col">
+              <div class="form-group">
+                <label for="post-type">Job Type *</label>
+                <select id="post-type" required>
+                  <option value="Freelance">Freelance</option>
+                  <option value="Part-Time">Part-Time</option>
+                  <option value="Full-Time">Full-Time</option>
+                  <option value="Internship">Internship</option>
+                  <option value="Co-op">Co-op</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="post-pay">Compensation *</label>
+                <input type="text" id="post-pay" placeholder="e.g. $20/hr or $300" required />
+              </div>
+            </div>
+
+            <div class="two-col">
+              <div class="form-group">
+                <label for="post-location">Location / Mode *</label>
+                <input type="text" id="post-location" placeholder="e.g. Remote / North Campus" required />
+              </div>
+              <div class="form-group">
+                <label for="post-deadline">Deadline *</label>
+                <input type="date" id="post-deadline" required />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="post-skills">Required Skills (comma-separated) *</label>
+              <input type="text" id="post-skills" placeholder="e.g. Figma, HTML, CSS" required />
+            </div>
+
+            <div class="form-group">
+              <label for="post-description">Role Description &amp; Responsibilities *</label>
+              <textarea id="post-description" rows="3" placeholder="Describe the tasks and deliverables..."
+                required></textarea>
+            </div>
+
+            <div class="form-group">
+              <label for="post-expectations">Qualifications &amp; Expectations *</label>
+              <textarea id="post-expectations" rows="3"
+                placeholder="Hours per week, experience level, tools required..." required></textarea>
+            </div>
+
+            <div class="form-group">
+              <label for="post-email">Contact Email *</label>
+              <input type="email" id="post-email" placeholder="student@humber.example.ca" required />
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-full">Publish Job Offer</button>
+          </form>
+        </section>
+
+        <!-- 5. PORTFOLIO PAGE -->
+        <section id="view-portfolio" class="screen hidden">
+          <div class="row-between">
+            <div>
+              <h2>My Portfolio</h2>
+              <p id="portfolio-subtitle" class="small-muted"></p>
+            </div>
+            <button type="button" id="btn-open-add-portfolio" class="btn btn-primary btn-sm">
+              + Add Work
+            </button>
+          </div>
+
+          <div id="portfolio-list" class="stack-sm"></div>
+        </section>
+
+        <!-- 5B. PORTFOLIO PIECE DETAIL & PROCESS EDITOR -->
+        <section id="view-portfolio-detail" class="screen hidden">
+          <button type="button" id="btn-back-portfolio" class="link-btn">&larr; Back to Portfolio</button>
+
+          <div id="portfolio-detail-header" class="card stack-sm">
+            <div class="placeholder-box tall">[Project Preview Placeholder]</div>
+            <div class="row-between">
+              <h2 id="detail-piece-title">Project Title</h2>
+              <span id="detail-piece-badge" class="badge">Portfolio</span>
+            </div>
+            <p id="detail-piece-course" class="small-muted"></p>
+            <p id="detail-piece-desc"></p>
+            <div id="detail-piece-skills" class="tag-row"></div>
+          </div>
+
+          <!-- Teacher Feedback (shown if from Blackboard) -->
+          <div id="detail-feedback-box" class="card stack-sm feedback-card hidden">
+            <strong>Teacher Feedback (Blackboard)</strong>
+            <p id="detail-teacher-feedback" class="muted-text"></p>
+          </div>
+
+          <!-- Group Project, Contribution, Process & Attachments Form -->
+          <form id="portfolio-detail-form" class="card stack-sm">
+            <h3>Project Reflection &amp; Process</h3>
+
+            <div class="form-group">
+              <label>Was this a group project?</label>
+              <div class="radio-row">
+                <label class="radio-label">
+                  <input type="radio" name="group-project" value="yes" /> Yes (Group)
+                </label>
+                <label class="radio-label">
+                  <input type="radio" name="group-project" value="no" checked /> No (Solo)
+                </label>
+              </div>
+            </div>
+
+            <div id="group-details-wrap" class="form-group hidden">
+              <label for="detail-group-info">Team Details (optional)</label>
+              <input type="text" id="detail-group-info" placeholder="e.g. Team of 3 — UX Lead &amp; Front-end" />
+            </div>
+
+            <div class="form-group">
+              <label for="detail-contribution">What did you do for this project?</label>
+              <textarea id="detail-contribution" rows="3"
+                placeholder="Explain your exact role, tasks, and deliverables..."></textarea>
+            </div>
+
+            <div class="form-group">
+              <label for="detail-process">Your Process</label>
+              <textarea id="detail-process" rows="3"
+                placeholder="Describe your research, sketches, iterations, and testing..."></textarea>
+            </div>
+
+            <div class="form-group">
+              <label>Attach Process Work</label>
+              <input type="file" id="detail-file-input" multiple />
+              <div class="row-gap">
+                <button type="button" id="btn-mock-sketch" class="btn btn-secondary btn-sm">
+                  + Sample Sketch
+                </button>
+                <button type="button" id="btn-mock-wireframe" class="btn btn-secondary btn-sm">
+                  + Sample Wireframe
+                </button>
+              </div>
+              <ul id="detail-attachments-list" class="attachment-list"></ul>
+            </div>
+
+            <p id="detail-save-msg" class="status-banner hidden"></p>
+            <button type="submit" class="btn btn-primary btn-full">Save Project Details</button>
+          </form>
+        </section>
+
+        <!-- 6. GRADES PAGE -->
+        <section id="view-grades" class="screen hidden">
+          <!-- Connected Grades Content -->
+          <div id="grades-connected-view" class="stack-sm hidden">
+            <div class="card row-between">
+              <div>
+                <h2>Academic Grades</h2>
+                <p class="small-muted">Synced from Blackboard</p>
+              </div>
+              <div class="gpa-box">
+                <span id="grades-avg" class="gpa-value">--%</span>
+                <span class="small-muted">Avg</span>
+              </div>
+            </div>
+            <div id="grades-list" class="stack-sm"></div>
+          </div>
+
+          <!-- Empty Grades State (when user skipped Blackboard) -->
+          <div id="grades-empty-view" class="card stack-md empty-state hidden">
+            <div class="placeholder-box">[No Grades Connected]</div>
+            <h2>Grades Page is Empty</h2>
+            <p class="muted-text">
+              You chose not to connect your Blackboard &amp; Grades during setup. You can add your grades now or dismiss
+              this page.
+            </p>
+            <div class="stack-sm">
+              <button type="button" id="btn-grades-connect" class="btn btn-primary btn-full">
+                Add Your Grades to This Page
+              </button>
+              <button type="button" id="btn-grades-dismiss" class="btn btn-secondary btn-full">
+                Dismiss Grades Page
+              </button>
+            </div>
+            <p class="small-muted">
+              If dismissed, the option to add your grades moves to the Settings page.
+            </p>
+          </div>
+        </section>
+
+        <!-- 7. SETTINGS PAGE -->
+        <section id="view-settings" class="screen hidden">
+          <div class="card stack-sm">
+            <h2>Account &amp; Settings</h2>
+            <p id="settings-student-info" class="muted-text"></p>
+          </div>
+
+          <!-- Grades & Blackboard Option (especially when dismissed) -->
+          <div class="card stack-sm">
+            <h3>Grades &amp; Blackboard Sync</h3>
+            <p id="settings-bb-status" class="muted-text"></p>
+            <button type="button" id="btn-settings-connect-bb" class="btn btn-primary btn-full hidden">
+              Add Grades &amp; Connect Blackboard
+            </button>
+            <button type="button" id="btn-settings-disconnect-bb" class="btn btn-secondary btn-full hidden">
+              Disconnect Blackboard
+            </button>
+          </div>
+
+          <!-- Skills for Auto-Apply -->
+          <div class="card stack-sm">
+            <h3>My Skills (Used for Auto-Apply)</h3>
+            <p class="small-muted">Toggle skills to test matching on the Jobs page:</p>
+            <div id="settings-skills-list" class="skills-checkbox-grid"></div>
+          </div>
+
+          <!-- Session Controls -->
+          <div class="card stack-sm">
+            <button type="button" id="btn-logout" class="btn btn-secondary btn-full">Log Out</button>
+            <button type="button" id="btn-reset-prototype" class="btn btn-danger-outline btn-full">
+              Reset Prototype Data
+            </button>
+          </div>
+        </section>
+
+        <!-- 8. EMPLOYER PORTAL VIEW (Simple mid-fi Employer view) -->
+        <section id="view-employer" class="screen hidden">
+          <div class="card stack-sm">
+            <h2>Employer Portal</h2>
+            <p id="employer-welcome" class="muted-text"></p>
+            <button type="button" id="btn-employer-post-job" class="btn btn-primary btn-full">
+              + Post New Job Opportunity
+            </button>
+          </div>
+
+          <div class="card stack-sm">
+            <h3>Active Humber Job Listings (<span id="employer-job-count">0</span>)</h3>
+            <div id="employer-jobs-list" class="stack-sm"></div>
+          </div>
+
+          <button type="button" id="btn-employer-logout" class="btn btn-secondary btn-full">
+            Log Out of Employer Portal
+          </button>
+        </section>
+
+      </main>
+
+      <!-- Bottom iPhone Tab Bar -->
+      <nav id="app-tab-bar" class="app-tab-bar hidden" aria-label="Main Navigation">
+        <button type="button" class="tab-btn active" data-target="view-jobs">
+          <span class="tab-icon">&#9635;</span>
+          <span>Jobs</span>
+        </button>
+        <button type="button" class="tab-btn" data-target="view-post-job">
+          <span class="tab-icon">+</span>
+          <span>Post Job</span>
+        </button>
+        <button type="button" class="tab-btn" data-target="view-portfolio">
+          <span class="tab-icon">&#9734;</span>
+          <span>Portfolio</span>
+        </button>
+        <button type="button" id="tab-grades" class="tab-btn" data-target="view-grades">
+          <span class="tab-icon">&#9776;</span>
+          <span>Grades</span>
+        </button>
+        <button type="button" class="tab-btn" data-target="view-settings">
+          <span class="tab-icon">&#9881;</span>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <!-- MODAL: ADD PORTFOLIO WORK -->
+      <div id="modal-add-portfolio" class="modal-overlay hidden" role="dialog" aria-modal="true"
+        aria-labelledby="add-portfolio-heading">
+        <div class="modal-sheet">
+          <div class="row-between">
+            <h3 id="add-portfolio-heading">Add Portfolio Work</h3>
+            <button type="button" id="btn-close-add-portfolio" class="icon-close" aria-label="Close">&times;</button>
+          </div>
+
+          <form id="add-portfolio-form" class="stack-sm">
+            <div class="form-group">
+              <label for="new-work-title">Project Title *</label>
+              <input type="text" id="new-work-title" placeholder="e.g. Campus Wayfinding App" required />
+            </div>
+            <div class="form-group">
+              <label for="new-work-course">Course or Category *</label>
+              <input type="text" id="new-work-course" placeholder="e.g. Personal Project or MMDD 204" required />
+            </div>
+            <div class="form-group">
+              <label for="new-work-skills">Skills Used (comma-separated)</label>
+              <input type="text" id="new-work-skills" placeholder="e.g. Figma, HTML, CSS" />
+            </div>
+            <div class="form-group">
+              <label for="new-work-desc">Short Description *</label>
+              <textarea id="new-work-desc" rows="3" placeholder="What is this project about?" required></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary btn-full">Add to Portfolio</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- MODAL: JOB DETAIL -->
+      <div id="modal-job-detail" class="modal-overlay hidden" role="dialog" aria-modal="true"
+        aria-labelledby="job-modal-title">
+        <div class="modal-sheet">
+          <div class="row-between">
+            <h3 id="job-modal-title">Job Title</h3>
+            <button type="button" id="btn-close-job-modal" class="icon-close" aria-label="Close">&times;</button>
+          </div>
+          <div id="job-modal-body" class="stack-sm"></div>
+        </div>
+      </div>
+
+      <!-- Home Indicator Bar -->
+      <div class="home-indicator-wrap" aria-hidden="true">
+        <div class="home-indicator"></div>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/app.js"></script>
+</body>
+
+</html>
