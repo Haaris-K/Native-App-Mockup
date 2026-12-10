@@ -3,10 +3,15 @@
 // =========================================================
 
 const JOBS_PER_PAGE = 5;
+const VERIFICATION_DELAY_MS = 30000;
 
 let seedData = null;
 let appState = null;
 let activePieceId = null;
+let activeEmployerJobId = null;
+let activeApplicantId = null;
+let toastTimer = null;
+const verificationTimers = new Map();
 
 // Build initial default state for a brand new user
 function createDefaultState(seed) {
@@ -16,14 +21,15 @@ function createDefaultState(seed) {
     userId: "",
     onboardingDone: false,
     blackboardConnected: false,
-    gradesDismissed: false,
     currentView: "view-login",
     currentPage: 1,
     programFilter: "all",
     userSkills: [...seed.studentData.studentProfile.skills],
     jobs: [...seed.jobs],
     appliedJobIds: [],
-    portfolio: []
+    studentInterviews: {},
+    portfolio: [],
+    notifications: []
   };
 }
 
@@ -33,8 +39,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   const saved = loadSavedState();
   appState = saved || createDefaultState(seedData);
 
+  // Ensure newer state fields exist if upgrading from an older session
+  if (!appState.studentInterviews) appState.studentInterviews = {};
+  if (!appState.notifications) appState.notifications = [];
+
   setupEventListeners();
+  resumePendingVerificationTimers();
   restoreSessionView();
+  updateNotificationBadge();
 });
 
 // Decide which screen to show on startup
@@ -54,29 +66,27 @@ function restoreSessionView() {
     return;
   }
 
-  const initialView = appState.currentView === "view-portfolio-detail" && !activePieceId
-    ? "view-portfolio"
-    : (appState.currentView || "view-jobs");
+  let initialView = appState.currentView || "view-jobs";
+  if (initialView === "view-portfolio-detail" && !activePieceId) initialView = "view-portfolio";
+  if (initialView === "view-employer-applicants" && !activeEmployerJobId) initialView = "view-employer";
+  if (initialView === "view-applicant-detail" && !activeApplicantId) initialView = "view-employer";
   showScreen(initialView);
 }
 
-// Switch visible screen and update header/tabs
+// Switch visible screen and update frosted header, back chevron & tabs
 function showScreen(screenId) {
   appState.currentView = screenId;
   saveState(appState);
 
-  // Hide all screens
   document.querySelectorAll(".screen").forEach((el) => {
     el.classList.add("hidden");
   });
 
-  // Show requested screen
   const target = document.getElementById(screenId);
   if (target) {
     target.classList.remove("hidden");
   }
 
-  // Scroll content to top
   const appContent = document.getElementById("app-content");
   if (appContent) appContent.scrollTop = 0;
 
@@ -84,6 +94,11 @@ function showScreen(screenId) {
   const tabBar = document.getElementById("app-tab-bar");
   const portalBadge = document.getElementById("portal-badge");
   const pageTitle = document.getElementById("page-title");
+  const backBtn = document.getElementById("btn-top-back");
+  const backLabel = document.getElementById("top-back-label");
+  const topLogo = document.getElementById("top-bar-logo");
+
+  topBar.classList.remove("is-scrolled", "force-title");
 
   // Login and Onboarding hide top bar & bottom tabs
   if (screenId === "view-login" || screenId === "view-onboarding") {
@@ -102,49 +117,87 @@ function showScreen(screenId) {
     tabBar.classList.remove("hidden");
   }
 
-  const backEmployerBtn = document.getElementById("btn-back-employer");
-  if (backEmployerBtn) {
-    backEmployerBtn.classList.toggle("hidden", !(appState.portalType === "employer" && screenId === "view-post-job"));
+  // Configure iOS Back Chevron on detail/sub-screens
+  const backConfig = {
+    "view-portfolio-detail": { label: "Portfolio", target: "view-portfolio" },
+    "view-employer-applicants": { label: "Employer", target: "view-employer" },
+    "view-applicant-detail": { label: "Applicants", target: "view-employer-applicants" }
+  };
+
+  if (appState.portalType === "employer" && screenId === "view-post-job") {
+    backConfig["view-post-job"] = { label: "Employer", target: "view-employer" };
   }
 
-  // Hide Grades tab if user dismissed the Grades page
-  const gradesTab = document.getElementById("tab-grades");
-  if (appState.gradesDismissed) {
-    gradesTab.classList.add("hidden");
+  const activeBack = backConfig[screenId];
+  if (activeBack) {
+    backBtn.classList.remove("hidden");
+    backBtn.dataset.backTarget = activeBack.target;
+    backLabel.textContent = activeBack.label;
+    topLogo.classList.add("hidden");
+    topBar.classList.add("force-title");
   } else {
-    gradesTab.classList.remove("hidden");
+    backBtn.classList.add("hidden");
+    topLogo.classList.remove("hidden");
   }
 
   // Update active tab highlight
   document.querySelectorAll(".tab-btn").forEach((btn) => {
-    const isMatch = btn.dataset.target === screenId ||
+    const isMatch =
+      btn.dataset.target === screenId ||
       (screenId === "view-portfolio-detail" && btn.dataset.target === "view-portfolio");
     btn.classList.toggle("active", isMatch);
   });
 
-  // Set page title & render screen data
+  // Set compact top bar title (shown when scrolled or on sub-screens)
   const titles = {
     "view-jobs": "Job Offers",
-    "view-post-job": "Post a Job Offer",
+    "view-post-job": "Post a Job",
     "view-portfolio": "Portfolio",
-    "view-portfolio-detail": "Portfolio Piece",
-    "view-grades": "Grades",
+    "view-portfolio-detail": "Case Study",
     "view-settings": "Settings",
-    "view-employer": "Employer Portal"
+    "view-employer": "Employer Portal",
+    "view-employer-applicants": "Applicants",
+    "view-applicant-detail": "Applicant Profile"
   };
-  pageTitle.textContent = titles[screenId] || "Humber Career Connect+";
+  pageTitle.textContent = titles[screenId] || "Career Connect+";
 
   if (screenId === "view-jobs") renderJobsPage();
   if (screenId === "view-portfolio") renderPortfolioPage();
-  if (screenId === "view-grades") renderGradesPage();
   if (screenId === "view-settings") renderSettingsPage();
   if (screenId === "view-employer") renderEmployerPage();
+  if (screenId === "view-employer-applicants") renderApplicantsPage(activeEmployerJobId);
+  if (screenId === "view-applicant-detail") renderApplicantDetailPage(activeEmployerJobId, activeApplicantId);
+
+  updateNotificationBadge();
 }
 
 // =========================================================
 // Event Listeners
 // =========================================================
 function setupEventListeners() {
+  // Large collapsing title scroll behavior
+  const appContent = document.getElementById("app-content");
+  const topBar = document.getElementById("app-top-bar");
+  appContent.addEventListener("scroll", () => {
+    topBar.classList.toggle("is-scrolled", appContent.scrollTop > 22);
+  });
+
+  // Top bar back chevron
+  document.getElementById("btn-top-back").addEventListener("click", (e) => {
+    const target = e.currentTarget.dataset.backTarget;
+    if (target) showScreen(target);
+  });
+
+  // Notifications sheet
+  document.getElementById("btn-notifications").addEventListener("click", openNotificationsSheet);
+  document.getElementById("btn-close-notifications").addEventListener("click", () => {
+    document.getElementById("modal-notifications").classList.add("hidden");
+  });
+  document.getElementById("ios-toast").addEventListener("click", () => {
+    document.getElementById("ios-toast").classList.add("hidden");
+    if (appState.isLoggedIn) openNotificationsSheet();
+  });
+
   // Portal toggle on login screen
   document.getElementById("btn-portal-student").addEventListener("click", () => switchLoginPortal("student"));
   document.getElementById("btn-portal-employer").addEventListener("click", () => switchLoginPortal("employer"));
@@ -162,7 +215,6 @@ function setupEventListeners() {
 
   document.getElementById("btn-skip-bb").addEventListener("click", () => {
     appState.blackboardConnected = false;
-    appState.gradesDismissed = false;
     appState.onboardingDone = true;
     saveState(appState);
     showScreen("view-jobs");
@@ -216,8 +268,6 @@ function setupEventListeners() {
   document.getElementById("add-portfolio-form").addEventListener("submit", handleAddPortfolioWork);
 
   // Portfolio piece detail page
-  document.getElementById("btn-back-portfolio").addEventListener("click", () => showScreen("view-portfolio"));
-
   document.querySelectorAll('input[name="group-project"]').forEach((radio) => {
     radio.addEventListener("change", (e) => {
       const wrap = document.getElementById("group-details-wrap");
@@ -226,21 +276,9 @@ function setupEventListeners() {
   });
 
   document.getElementById("detail-file-input").addEventListener("change", handleRealFileAttach);
-  document.getElementById("btn-mock-sketch").addEventListener("click", () => addMockAttachment("sketch_draft_v1.png"));
+  document.getElementById("btn-mock-sketch").addEventListener("click", () => addMockAttachment("concept_sketch_v1.png"));
   document.getElementById("btn-mock-wireframe").addEventListener("click", () => addMockAttachment("wireframe_flow.pdf"));
   document.getElementById("portfolio-detail-form").addEventListener("submit", handleSavePortfolioDetail);
-
-  // Grades page actions (when empty)
-  document.getElementById("btn-grades-connect").addEventListener("click", () => {
-    connectBlackboard();
-    renderGradesPage();
-  });
-
-  document.getElementById("btn-grades-dismiss").addEventListener("click", () => {
-    appState.gradesDismissed = true;
-    saveState(appState);
-    showScreen("view-jobs");
-  });
 
   // Settings actions
   document.getElementById("btn-settings-connect-bb").addEventListener("click", () => {
@@ -260,13 +298,92 @@ function setupEventListeners() {
 
   // Employer Portal actions
   document.getElementById("btn-employer-post-job").addEventListener("click", () => showScreen("view-post-job"));
-  document.getElementById("btn-back-employer").addEventListener("click", () => showScreen("view-employer"));
   document.getElementById("btn-employer-logout").addEventListener("click", handleLogout);
+
+  // Interview scheduling sheet
+  document.getElementById("btn-close-interview-sheet").addEventListener("click", closeInterviewSheet);
+  document.getElementById("btn-cancel-interview").addEventListener("click", closeInterviewSheet);
+  document.getElementById("interview-form").addEventListener("submit", handleSendInterviewInvitation);
 
   // Job detail modal close
   document.getElementById("btn-close-job-modal").addEventListener("click", () => {
     document.getElementById("modal-job-detail").classList.add("hidden");
   });
+}
+
+// =========================================================
+// iOS In-App Notifications & Toast Banners
+// =========================================================
+function showIosToast(title, message) {
+  const toast = document.getElementById("ios-toast");
+  document.getElementById("ios-toast-title").textContent = title;
+  document.getElementById("ios-toast-message").textContent = message;
+  toast.classList.remove("hidden");
+
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.classList.add("hidden");
+  }, 4500);
+}
+
+function addAppNotification(recipientPortal, title, message, meta = null) {
+  appState.notifications.unshift({
+    id: "notif-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+    recipientPortal, // "student" | "employer"
+    title,
+    message,
+    meta,
+    createdAt: new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+    read: false
+  });
+  saveState(appState);
+  updateNotificationBadge();
+}
+
+function getRelevantNotifications() {
+  return appState.notifications.filter((n) => n.recipientPortal === appState.portalType);
+}
+
+function updateNotificationBadge() {
+  const badge = document.getElementById("notif-badge");
+  if (!badge || !appState) return;
+  const unreadCount = getRelevantNotifications().filter((n) => !n.read).length;
+  if (unreadCount > 0) {
+    badge.textContent = unreadCount > 9 ? "9+" : String(unreadCount);
+    badge.classList.remove("hidden");
+  } else {
+    badge.classList.add("hidden");
+  }
+}
+
+function openNotificationsSheet() {
+  const modal = document.getElementById("modal-notifications");
+  const listEl = document.getElementById("notifications-list");
+  const relevant = getRelevantNotifications();
+
+  listEl.innerHTML = "";
+  if (relevant.length === 0) {
+    listEl.innerHTML = `<p class="muted-text">No notifications yet. Job verification updates and interview invitations will appear here.</p>`;
+  } else {
+    relevant.forEach((n) => {
+      n.read = true;
+      const card = document.createElement("div");
+      card.className = "card stack-sm";
+      card.innerHTML = `
+        <div class="row-between">
+          <strong>${escapeHtml(n.title)}</strong>
+          <span class="small-muted">${escapeHtml(n.createdAt)}</span>
+        </div>
+        <p class="muted-text">${escapeHtml(n.message)}</p>
+        ${n.meta && n.meta.date ? `<span class="badge badge-interview">Scheduled: ${escapeHtml(n.meta.date)} at ${escapeHtml(n.meta.time)}</span>` : ""}
+      `;
+      listEl.appendChild(card);
+    });
+    saveState(appState);
+    updateNotificationBadge();
+  }
+
+  modal.classList.remove("hidden");
 }
 
 // =========================================================
@@ -320,6 +437,12 @@ function handleLogin(e) {
   } else {
     showScreen("view-jobs");
   }
+
+  // Surface any unread interview invitations upon login
+  const unreadInterview = getRelevantNotifications().find((n) => !n.read);
+  if (unreadInterview) {
+    showIosToast(unreadInterview.title, unreadInterview.message);
+  }
 }
 
 function handleLogout() {
@@ -330,6 +453,8 @@ function handleLogout() {
 }
 
 function handleResetPrototype() {
+  verificationTimers.forEach((timerId) => clearTimeout(timerId));
+  verificationTimers.clear();
   clearSavedState();
   appState = createDefaultState(seedData);
   document.getElementById("login-id").value = "";
@@ -339,13 +464,11 @@ function handleResetPrototype() {
 }
 
 // =========================================================
-// Blackboard Connection Helper
+// Blackboard Connection Helper (Portfolio only, no grades)
 // =========================================================
 function connectBlackboard() {
   appState.blackboardConnected = true;
-  appState.gradesDismissed = false;
 
-  // Add Blackboard assignments into portfolio without duplicating existing ones
   const existingIds = new Set(appState.portfolio.map((p) => p.id));
   seedData.studentData.blackboardAssignments.forEach((assignment) => {
     if (!existingIds.has(assignment.id)) {
@@ -357,18 +480,79 @@ function connectBlackboard() {
 }
 
 // =========================================================
-// Jobs Page (5 per page, 15 offers, Filter + Auto-Apply)
+// Job Ownership & Verification Helpers
 // =========================================================
+function isOwnJob(job) {
+  if (!job.ownerId) return false;
+  return job.ownerId === appState.userId && job.ownerPortal === appState.portalType;
+}
+
+function scheduleVerificationTimer(job) {
+  if (job.status !== "Pending Verification") return;
+  if (verificationTimers.has(job.id)) return;
+
+  const remainingMs = Math.max(0, (job.verifyAt || Date.now() + VERIFICATION_DELAY_MS) - Date.now());
+  const timerId = setTimeout(() => {
+    verificationTimers.delete(job.id);
+    const targetJob = appState.jobs.find((j) => j.id === job.id);
+    if (!targetJob) return;
+
+    targetJob.status = "Verified/Live";
+    delete targetJob.verifyAt;
+    saveState(appState);
+
+    const msg = `"${targetJob.title}" has been verified and is now live in public job listings.`;
+    addAppNotification(targetJob.ownerPortal || "student", "Posting Verified & Live", msg);
+    if (appState.isLoggedIn) {
+      showIosToast("Posting Verified & Live", msg);
+    }
+
+    if (appState.currentView === "view-jobs") renderJobsPage();
+    if (appState.currentView === "view-employer") renderEmployerPage();
+    if (appState.currentView === "view-employer-applicants" && activeEmployerJobId === targetJob.id) {
+      renderApplicantsPage(targetJob.id);
+    }
+  }, remainingMs);
+
+  verificationTimers.set(job.id, timerId);
+}
+
+function resumePendingVerificationTimers() {
+  appState.jobs.forEach((job) => {
+    if (job.status === "Pending Verification") {
+      scheduleVerificationTimer(job);
+    }
+  });
+}
+
+// =========================================================
+// Jobs Page (Public Verified Listings, Filter + Auto-Apply)
+// =========================================================
+function getPublicJobs() {
+  return appState.jobs.filter((job) => job.status !== "Pending Verification");
+}
+
 function getFilteredJobs() {
+  const publicJobs = getPublicJobs();
   if (appState.programFilter === "all") {
-    return appState.jobs;
+    return publicJobs;
   }
-  return appState.jobs.filter((job) => job.program === appState.programFilter);
+  return publicJobs.filter((job) => job.program === appState.programFilter);
 }
 
 function jobMatchesUserSkills(job) {
   const userSkillsLower = appState.userSkills.map((s) => s.toLowerCase());
   return job.skills.some((skill) => userSkillsLower.includes(skill.toLowerCase()));
+}
+
+function getStudentApplicationStatus(job) {
+  if (appState.studentInterviews && appState.studentInterviews[job.id]) {
+    return "Interview Scheduled";
+  }
+  if (appState.appliedJobIds.includes(job.id)) {
+    return "Applied";
+  }
+  return null;
 }
 
 function renderJobsPage() {
@@ -394,7 +578,7 @@ function renderJobsPage() {
     countLabel.textContent = "Showing 0 jobs";
   } else {
     const endNum = Math.min(startIndex + JOBS_PER_PAGE, total);
-    countLabel.textContent = `Showing ${startIndex + 1}-${endNum} of ${total}`;
+    countLabel.textContent = `Showing ${startIndex + 1}–${endNum} of ${total}`;
   }
 
   document.getElementById("page-indicator").textContent = `Page ${appState.currentPage} of ${totalPages}`;
@@ -405,13 +589,25 @@ function renderJobsPage() {
   listEl.innerHTML = "";
 
   if (pageJobs.length === 0) {
-    listEl.innerHTML = `<div class="card"><p class="muted-text">No job offers match this program filter.</p></div>`;
+    listEl.innerHTML = `<div class="card"><p class="muted-text">No verified job offers match this program filter yet.</p></div>`;
     return;
   }
 
   pageJobs.forEach((job) => {
-    const isApplied = appState.appliedJobIds.includes(job.id);
+    const appStatus = getStudentApplicationStatus(job);
+    const ownPost = isOwnJob(job);
     const isSkillMatch = jobMatchesUserSkills(job);
+
+    let badgeHtml = "";
+    if (ownPost) {
+      badgeHtml = '<span class="badge badge-gold">Your Posting</span>';
+    } else if (appStatus === "Interview Scheduled") {
+      badgeHtml = '<span class="badge badge-interview">Interview Scheduled</span>';
+    } else if (appStatus === "Applied") {
+      badgeHtml = '<span class="badge badge-applied">Applied</span>';
+    } else if (isSkillMatch) {
+      badgeHtml = '<span class="badge">Skill Match</span>';
+    }
 
     const card = document.createElement("div");
     card.className = "card stack-sm job-card";
@@ -421,7 +617,7 @@ function renderJobsPage() {
           <h3>${escapeHtml(job.title)}</h3>
           <p class="small-muted">${escapeHtml(job.company)} &bull; ${escapeHtml(job.type)}</p>
         </div>
-        ${isApplied ? '<span class="badge badge-applied">Applied</span>' : (isSkillMatch ? '<span class="badge">Skill Match</span>' : "")}
+        ${badgeHtml}
       </div>
       <p class="small-muted">Program: ${escapeHtml(job.program)}</p>
       <p class="small-muted">${escapeHtml(job.location)} &bull; ${escapeHtml(job.pay)}</p>
@@ -435,15 +631,43 @@ function renderJobsPage() {
   });
 }
 
+function recordStudentApplicationOnJob(job) {
+  if (!Array.isArray(job.applicants)) job.applicants = [];
+  const studentAppId = "student-" + (appState.userId || "alex");
+  const alreadyListed = job.applicants.some((a) => a.id === studentAppId);
+  if (alreadyListed) return;
+
+  const profile = seedData.studentData.studentProfile;
+  const firstPortfolio = appState.portfolio[0] || seedData.studentData.blackboardAssignments[0];
+  job.applicants.unshift({
+    id: studentAppId,
+    isCurrentStudent: true,
+    name: `${profile.name} (${appState.userId || "Student"})`,
+    initials: "AJ",
+    school: profile.school,
+    program: profile.program,
+    graduationYear: profile.graduationYear,
+    email: `${(appState.userId || "alex").toLowerCase()}@humber.example.ca`,
+    skills: [...appState.userSkills],
+    summary: profile.summary,
+    experience: [...(profile.experience || [])],
+    portfolioHighlight: firstPortfolio ? firstPortfolio.title : "Portfolio Profile",
+    status: "Applied",
+    interview: null
+  });
+}
+
 function handleAutoApply() {
   const feedback = document.getElementById("auto-apply-feedback");
   let newlyApplied = 0;
   let alreadyApplied = 0;
 
-  appState.jobs.forEach((job) => {
+  getPublicJobs().forEach((job) => {
+    if (isOwnJob(job)) return; // Enforce no self-applying
     if (jobMatchesUserSkills(job)) {
       if (!appState.appliedJobIds.includes(job.id)) {
         appState.appliedJobIds.push(job.id);
+        recordStudentApplicationOnJob(job);
         newlyApplied += 1;
       } else {
         alreadyApplied += 1;
@@ -456,9 +680,9 @@ function handleAutoApply() {
 
   feedback.classList.remove("hidden");
   if (newlyApplied === 0 && alreadyApplied === 0) {
-    feedback.textContent = "No jobs currently match your selected skills.";
+    feedback.textContent = "No eligible jobs currently match your selected skills.";
   } else if (newlyApplied === 0) {
-    feedback.textContent = `You have already applied to all ${alreadyApplied} skill-matching job(s).`;
+    feedback.textContent = `You have already applied to all ${alreadyApplied} eligible skill-matching job(s).`;
   } else {
     feedback.textContent = `Auto-applied to ${newlyApplied} job(s) matching your skills!`;
   }
@@ -468,55 +692,80 @@ function openJobModal(job) {
   const modal = document.getElementById("modal-job-detail");
   const titleEl = document.getElementById("job-modal-title");
   const bodyEl = document.getElementById("job-modal-body");
-  const isApplied = appState.appliedJobIds.includes(job.id);
+
+  const ownPost = isOwnJob(job);
+  const appStatus = getStudentApplicationStatus(job);
+  const interviewInfo = appState.studentInterviews ? appState.studentInterviews[job.id] : null;
+
+  let actionAreaHtml = "";
+  if (ownPost) {
+    actionAreaHtml = `
+      <div class="status-banner">You posted this job. Self-applying is disabled.</div>
+    `;
+  } else if (appStatus === "Interview Scheduled" && interviewInfo) {
+    actionAreaHtml = `
+      <div class="status-banner">
+        <strong>Interview Scheduled:</strong> ${escapeHtml(interviewInfo.date)} at ${escapeHtml(interviewInfo.time)}
+        ${interviewInfo.message ? `<br/>Message: ${escapeHtml(interviewInfo.message)}` : ""}
+      </div>
+      <button type="button" id="btn-modal-apply" class="btn btn-gold btn-full" disabled>Interview Scheduled</button>
+    `;
+  } else if (appStatus === "Applied") {
+    actionAreaHtml = `
+      <button type="button" id="btn-modal-apply" class="btn btn-primary btn-full" disabled>Already Applied</button>
+    `;
+  } else {
+    actionAreaHtml = `
+      <button type="button" id="btn-modal-apply" class="btn btn-primary btn-full">Apply Now</button>
+    `;
+  }
 
   titleEl.textContent = job.title;
   bodyEl.innerHTML = `
     <p class="muted-text"><strong>${escapeHtml(job.company)}</strong> &bull; ${escapeHtml(job.postedBy)} Listing</p>
     <p class="small-muted">Program: ${escapeHtml(job.program)}</p>
-    <p class="small-muted">Type: ${escapeHtml(job.type)} | Pay: ${escapeHtml(job.pay)}</p>
-    <p class="small-muted">Location: ${escapeHtml(job.location)} | Deadline: ${escapeHtml(job.deadline)}</p>
+    <p class="small-muted">Type: ${escapeHtml(job.type)} &bull; Pay: ${escapeHtml(job.pay)}</p>
+    <p class="small-muted">Location: ${escapeHtml(job.location)} &bull; Deadline: ${escapeHtml(job.deadline)}</p>
 
-    <div>
+    <div class="stack-sm">
       <strong>Role Description</strong>
       <p class="muted-text">${escapeHtml(job.description)}</p>
     </div>
 
-    <div>
+    <div class="stack-sm">
       <strong>Qualifications &amp; Expectations</strong>
       <p class="muted-text">${escapeHtml(job.expectations)}</p>
     </div>
 
-    <div>
+    <div class="stack-sm">
       <strong>Required Skills</strong>
-      <div class="tag-row" style="margin-top:4px;">
+      <div class="tag-row">
         ${job.skills.map((s) => `<span class="tag">${escapeHtml(s)}</span>`).join("")}
       </div>
     </div>
 
     <p class="small-muted">Contact: ${escapeHtml(job.contactEmail || "careers@humber.example.ca")}</p>
-
-    <button type="button" id="btn-modal-apply" class="btn btn-primary btn-full" ${isApplied ? "disabled" : ""}>
-      ${isApplied ? "Already Applied" : "Apply Now"}
-    </button>
+    ${actionAreaHtml}
   `;
 
   modal.classList.remove("hidden");
 
   const applyBtn = document.getElementById("btn-modal-apply");
-  if (!isApplied) {
+  if (applyBtn && !ownPost && !appStatus) {
     applyBtn.addEventListener("click", () => {
       appState.appliedJobIds.push(job.id);
+      recordStudentApplicationOnJob(job);
       saveState(appState);
       applyBtn.textContent = "Applied!";
       applyBtn.disabled = true;
+      showIosToast("Application Sent", `You applied to "${job.title}" at ${job.company}.`);
       renderJobsPage();
     });
   }
 }
 
 // =========================================================
-// Post a Job Offer (Student / Employer)
+// Post a Job Offer (Student & Employer + 30s Verification)
 // =========================================================
 function handlePostJob(e) {
   e.preventDefault();
@@ -540,16 +789,26 @@ function handlePostJob(e) {
     description: document.getElementById("post-description").value.trim(),
     expectations: document.getElementById("post-expectations").value.trim(),
     contactEmail: document.getElementById("post-email").value.trim(),
-    postedBy: appState.portalType === "employer" ? "Employer" : "Student"
+    postedBy: appState.portalType === "employer" ? "Employer" : "Student",
+    ownerPortal: appState.portalType,
+    ownerId: appState.userId,
+    status: "Pending Verification",
+    verifyAt: Date.now() + VERIFICATION_DELAY_MS,
+    applicants: []
   };
 
-  // Add new job to the top of the list
   appState.jobs.unshift(newJob);
   appState.programFilter = "all";
   appState.currentPage = 1;
   saveState(appState);
 
   e.target.reset();
+
+  const verifyMsg = `"${newJob.title}" is pending verification and will appear publicly in 30 seconds.`;
+  addAppNotification(appState.portalType, "Posting Being Verified", verifyMsg);
+  showIosToast("Posting Being Verified", verifyMsg);
+
+  scheduleVerificationTimer(newJob);
 
   if (appState.portalType === "employer") {
     showScreen("view-employer");
@@ -567,12 +826,12 @@ function renderPortfolioPage() {
   listEl.innerHTML = "";
 
   if (appState.portfolio.length === 0) {
-    subtitleEl.textContent = "0 pieces";
+    subtitleEl.textContent = "0 projects";
     listEl.innerHTML = `
       <div class="card stack-md">
-        <div class="placeholder-box">[Empty Portfolio]</div>
+        <h3>Start Your Portfolio</h3>
         <p class="muted-text">
-          Your portfolio is currently empty. Add a project to showcase your skills, role, and design/development process.
+          Showcase your design work, code projects, and process reflections to stand out to Humber employers.
         </p>
         <button type="button" id="btn-empty-add-work" class="btn btn-primary btn-full">
           + Add Portfolio Work
@@ -585,7 +844,7 @@ function renderPortfolioPage() {
     return;
   }
 
-  subtitleEl.textContent = `${appState.portfolio.length} piece(s) — tap any piece to edit process`;
+  subtitleEl.textContent = `${appState.portfolio.length} project(s) — tap to edit`;
 
   appState.portfolio.forEach((piece) => {
     const card = document.createElement("div");
@@ -594,14 +853,16 @@ function renderPortfolioPage() {
     const attachCount = (piece.processAttachments || []).length;
 
     card.innerHTML = `
-      <div class="placeholder-box">[Project Thumbnail Placeholder]</div>
       <div class="row-between">
         <h3>${escapeHtml(piece.title)}</h3>
-        <span class="badge">${piece.fromBlackboard ? "Blackboard" : "Added Work"}</span>
+        <span class="badge ${piece.fromBlackboard ? "badge-gold" : ""}">${piece.fromBlackboard ? "Blackboard" : "Custom"}</span>
       </div>
       <p class="small-muted">${escapeHtml(piece.course)} &bull; ${groupLabel} &bull; ${attachCount} attachment(s)</p>
       <p class="muted-text">${escapeHtml(piece.description)}</p>
-      ${piece.teacherFeedback ? `<div class="status-banner">Includes Teacher Feedback</div>` : ""}
+      <div class="tag-row">
+        ${(piece.skills || []).map((s) => `<span class="tag">${escapeHtml(s)}</span>`).join("")}
+      </div>
+      ${piece.teacherFeedback ? `<div class="status-banner">Includes Instructor Feedback</div>` : ""}
     `;
 
     card.addEventListener("click", () => openPortfolioDetail(piece.id));
@@ -656,7 +917,6 @@ function openPortfolioDetail(pieceId) {
     .map((s) => `<span class="tag">${escapeHtml(s)}</span>`)
     .join("");
 
-  // Show teacher feedback if this piece came from Blackboard
   const feedbackBox = document.getElementById("detail-feedback-box");
   if (piece.teacherFeedback) {
     feedbackBox.classList.remove("hidden");
@@ -665,7 +925,6 @@ function openPortfolioDetail(pieceId) {
     feedbackBox.classList.add("hidden");
   }
 
-  // Group project radio & details
   const yesRadio = document.querySelector('input[name="group-project"][value="yes"]');
   const noRadio = document.querySelector('input[name="group-project"][value="no"]');
   yesRadio.checked = Boolean(piece.isGroupProject);
@@ -673,7 +932,6 @@ function openPortfolioDetail(pieceId) {
   document.getElementById("group-details-wrap").classList.toggle("hidden", !piece.isGroupProject);
   document.getElementById("detail-group-info").value = piece.groupDetails || "";
 
-  // Contribution & process textareas
   document.getElementById("detail-contribution").value = piece.myContribution || "";
   document.getElementById("detail-process").value = piece.processNotes || "";
   document.getElementById("detail-save-msg").classList.add("hidden");
@@ -731,7 +989,7 @@ function addMockAttachment(fileName) {
 
   piece.processAttachments.push({
     name: fileName,
-    label: "Sample Process Work"
+    label: "Process Attachment"
   });
   saveState(appState);
   renderPieceAttachments(piece);
@@ -751,88 +1009,48 @@ function handleSavePortfolioDetail(e) {
   saveState(appState);
 
   const msg = document.getElementById("detail-save-msg");
-  msg.textContent = "Portfolio piece details saved!";
+  msg.textContent = "Portfolio project details saved!";
   msg.classList.remove("hidden");
 }
 
 // =========================================================
-// Grades Page
-// =========================================================
-function renderGradesPage() {
-  const connectedView = document.getElementById("grades-connected-view");
-  const emptyView = document.getElementById("grades-empty-view");
-
-  if (!appState.blackboardConnected) {
-    connectedView.classList.add("hidden");
-    emptyView.classList.remove("hidden");
-    return;
-  }
-
-  emptyView.classList.add("hidden");
-  connectedView.classList.remove("hidden");
-
-  const grades = seedData.studentData.grades;
-  const avg = Math.round(grades.reduce((sum, g) => sum + g.percentage, 0) / grades.length);
-  document.getElementById("grades-avg").textContent = `${avg}%`;
-
-  const listEl = document.getElementById("grades-list");
-  listEl.innerHTML = "";
-
-  grades.forEach((g) => {
-    const card = document.createElement("div");
-    card.className = "card grade-row";
-    card.innerHTML = `
-      <div>
-        <strong>${escapeHtml(g.code)}</strong>
-        <p class="muted-text">${escapeHtml(g.title)}</p>
-        <p class="small-muted">${escapeHtml(g.term)}</p>
-      </div>
-      <div class="grade-score">
-        <span class="grade-letter">${escapeHtml(g.letter)}</span>
-        <span class="small-muted">${g.percentage}%</span>
-      </div>
-    `;
-    listEl.appendChild(card);
-  });
-}
-
-// =========================================================
-// Settings Page
+// Settings Page (iOS Toggles, Blackboard Sync)
 // =========================================================
 function renderSettingsPage() {
   const profile = seedData.studentData.studentProfile;
   document.getElementById("settings-student-info").textContent =
-    `Student ID: ${appState.userId || "N01234567"} | Program: ${profile.program}`;
+    `${profile.name} (${appState.userId || "N01234567"}) • ${profile.program} • ${profile.graduationYear}`;
 
   const bbStatus = document.getElementById("settings-bb-status");
   const btnConnect = document.getElementById("btn-settings-connect-bb");
   const btnDisconnect = document.getElementById("btn-settings-disconnect-bb");
 
   if (appState.blackboardConnected) {
-    bbStatus.textContent = "Status: Connected. Your grades and Blackboard assignments are synced.";
+    bbStatus.textContent = "Status: Connected. Your Blackboard assignments are synced to your portfolio.";
     btnConnect.classList.add("hidden");
     btnDisconnect.classList.remove("hidden");
   } else {
-    bbStatus.textContent = appState.gradesDismissed
-      ? "Grades page was dismissed. You can add your grades & connect Blackboard here anytime."
-      : "Status: Not connected. Connect to import grades and Blackboard assignments.";
+    bbStatus.textContent = "Status: Not connected. Connect to import Blackboard assignments into your portfolio.";
     btnConnect.classList.remove("hidden");
     btnDisconnect.classList.add("hidden");
   }
 
-  // Render skill toggles so user can test Auto-Apply
-  const skillsGrid = document.getElementById("settings-skills-list");
-  skillsGrid.innerHTML = "";
+  // Render iOS toggle switches for skills
+  const skillsList = document.getElementById("settings-skills-list");
+  skillsList.innerHTML = "";
 
   profile.availableSkills.forEach((skill) => {
     const isChecked = appState.userSkills.includes(skill);
-    const label = document.createElement("label");
-    label.className = "skill-check-label";
-    label.innerHTML = `
-      <input type="checkbox" ${isChecked ? "checked" : ""} value="${escapeHtml(skill)}" />
+    const row = document.createElement("div");
+    row.className = "grouped-row";
+    row.innerHTML = `
       <span>${escapeHtml(skill)}</span>
+      <label class="ios-toggle">
+        <input type="checkbox" ${isChecked ? "checked" : ""} value="${escapeHtml(skill)}" />
+        <span class="ios-toggle-slider"></span>
+      </label>
     `;
-    label.querySelector("input").addEventListener("change", (e) => {
+    row.querySelector("input").addEventListener("change", (e) => {
       if (e.target.checked) {
         if (!appState.userSkills.includes(skill)) appState.userSkills.push(skill);
       } else {
@@ -840,33 +1058,267 @@ function renderSettingsPage() {
       }
       saveState(appState);
     });
-    skillsGrid.appendChild(label);
+    skillsList.appendChild(row);
   });
 }
 
 // =========================================================
-// Employer Portal Page
+// Employer Portal, Applicant Management & Interview Scheduling
 // =========================================================
+function getEmployerManagedJobs() {
+  return appState.jobs.filter(
+    (job) => job.ownerPortal === "employer" || job.postedBy === "Employer"
+  );
+}
+
 function renderEmployerPage() {
   document.getElementById("employer-welcome").textContent =
-    `Signed in as ${appState.userId || "Employer"}. Post new roles or review active listings.`;
+    `Signed in as ${appState.userId || "Employer"}. Post new roles or review applicants.`;
 
-  document.getElementById("employer-job-count").textContent = appState.jobs.length;
+  const employerJobs = getEmployerManagedJobs();
+  document.getElementById("employer-job-count").textContent = employerJobs.length;
   const listEl = document.getElementById("employer-jobs-list");
   listEl.innerHTML = "";
 
-  appState.jobs.slice(0, 6).forEach((job) => {
+  employerJobs.forEach((job) => {
+    const applicantCount = (job.applicants || []).length;
+    const isPending = job.status === "Pending Verification";
+    const statusBadgeClass = isPending ? "badge-pending" : "badge-live";
+    const statusLabel = isPending ? "Pending Verification" : "Verified/Live";
+
     const item = document.createElement("div");
-    item.className = "card stack-sm";
+    item.className = "card stack-sm interactive-card";
     item.innerHTML = `
       <div class="row-between">
         <strong>${escapeHtml(job.title)}</strong>
-        <span class="badge">${escapeHtml(job.type)}</span>
+        <span class="badge ${statusBadgeClass}">${statusLabel}</span>
       </div>
-      <p class="small-muted">${escapeHtml(job.company)} &bull; ${escapeHtml(job.program)}</p>
+      <p class="small-muted">${escapeHtml(job.company)} &bull; ${escapeHtml(job.type)}</p>
+      <div class="row-between">
+        <span class="small-muted">${escapeHtml(job.program)}</span>
+        <span class="badge">${applicantCount} Applicant${applicantCount === 1 ? "" : "s"}</span>
+      </div>
     `;
+    item.addEventListener("click", () => {
+      activeEmployerJobId = job.id;
+      showScreen("view-employer-applicants");
+    });
     listEl.appendChild(item);
   });
+}
+
+function renderApplicantsPage(jobId) {
+  const job = appState.jobs.find((j) => j.id === jobId);
+  if (!job) {
+    showScreen("view-employer");
+    return;
+  }
+
+  document.getElementById("applicants-job-title").textContent = "Applicants";
+  const isPending = job.status === "Pending Verification";
+
+  document.getElementById("applicants-job-meta").innerHTML = `
+    <div class="row-between">
+      <h3>${escapeHtml(job.title)}</h3>
+      <span class="badge ${isPending ? "badge-pending" : "badge-live"}">${isPending ? "Pending Verification" : "Verified/Live"}</span>
+    </div>
+    <p class="small-muted">${escapeHtml(job.company)} &bull; ${escapeHtml(job.program)}</p>
+  `;
+
+  const listEl = document.getElementById("applicants-list");
+  listEl.innerHTML = "";
+
+  const applicants = job.applicants || [];
+  if (applicants.length === 0) {
+    listEl.innerHTML = `
+      <div class="card">
+        <p class="muted-text">No applicants yet for this posting. When students apply, their profiles will appear here.</p>
+      </div>
+    `;
+    return;
+  }
+
+  applicants.forEach((applicant) => {
+    const isScheduled = applicant.status === "Interview Scheduled";
+    const card = document.createElement("div");
+    card.className = "card stack-sm interactive-card";
+    card.innerHTML = `
+      <div class="row-between">
+        <div class="row-gap" style="align-items: center;">
+          <div class="avatar-circle">${escapeHtml(applicant.initials || "ST")}</div>
+          <div>
+            <h3>${escapeHtml(applicant.name)}</h3>
+            <p class="small-muted">${escapeHtml(applicant.program)}</p>
+          </div>
+        </div>
+        <span class="badge ${isScheduled ? "badge-interview" : ""}">${escapeHtml(applicant.status)}</span>
+      </div>
+      <div class="tag-row">
+        ${(applicant.skills || []).slice(0, 4).map((s) => `<span class="tag">${escapeHtml(s)}</span>`).join("")}
+      </div>
+    `;
+
+    card.addEventListener("click", () => {
+      activeApplicantId = applicant.id;
+      showScreen("view-applicant-detail");
+    });
+    listEl.appendChild(card);
+  });
+}
+
+function renderApplicantDetailPage(jobId, applicantId) {
+  const job = appState.jobs.find((j) => j.id === jobId);
+  const applicant = job && (job.applicants || []).find((a) => a.id === applicantId);
+  if (!job || !applicant) {
+    showScreen("view-employer");
+    return;
+  }
+
+  const isScheduled = applicant.status === "Interview Scheduled";
+  const container = document.getElementById("applicant-profile-card");
+
+  const experienceHtml = (applicant.experience || []).length
+    ? applicant.experience
+        .map(
+          (exp) => `
+      <div class="experience-item stack-sm">
+        <div class="row-between">
+          <strong>${escapeHtml(exp.role)}</strong>
+          <span class="small-muted">${escapeHtml(exp.duration)}</span>
+        </div>
+        <p class="small-muted">${escapeHtml(exp.company)}</p>
+        <p class="muted-text">${escapeHtml(exp.details)}</p>
+      </div>
+    `
+        )
+        .join("")
+    : `<p class="muted-text">No prior work experience listed.</p>`;
+
+  const interviewCardHtml =
+    isScheduled && applicant.interview
+      ? `
+      <div class="card status-banner">
+        <strong>Interview Scheduled</strong>
+        <p class="small-muted" style="color: var(--navy); margin-top: 4px;">
+          ${escapeHtml(applicant.interview.date)} at ${escapeHtml(applicant.interview.time)}
+          ${applicant.interview.message ? `<br/>Note: ${escapeHtml(applicant.interview.message)}` : ""}
+        </p>
+      </div>
+    `
+      : "";
+
+  container.innerHTML = `
+    <div class="card stack-md">
+      <div class="row-between">
+        <div class="row-gap" style="align-items: center;">
+          <div class="avatar-circle large">${escapeHtml(applicant.initials || "ST")}</div>
+          <div>
+            <h2>${escapeHtml(applicant.name)}</h2>
+            <p class="small-muted">${escapeHtml(applicant.school || "Humber Polytechnic")}</p>
+            <p class="small-muted">${escapeHtml(applicant.program)} &bull; ${escapeHtml(applicant.graduationYear || "2027")}</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="row-between">
+        <span class="small-muted">${escapeHtml(applicant.email || "")}</span>
+        <span class="badge ${isScheduled ? "badge-interview" : ""}">${escapeHtml(applicant.status)}</span>
+      </div>
+    </div>
+
+    ${interviewCardHtml}
+
+    <div class="card stack-sm">
+      <h3>Resume Summary</h3>
+      <p class="muted-text">${escapeHtml(applicant.summary || "")}</p>
+    </div>
+
+    <div class="card stack-sm">
+      <h3>Skills</h3>
+      <div class="tag-row">
+        ${(applicant.skills || []).map((s) => `<span class="tag">${escapeHtml(s)}</span>`).join("")}
+      </div>
+    </div>
+
+    <div class="card stack-md">
+      <h3>Experience</h3>
+      ${experienceHtml}
+    </div>
+
+    <div class="card stack-sm">
+      <h3>Featured Portfolio Work</h3>
+      <p class="muted-text">${escapeHtml(applicant.portfolioHighlight || "Student Portfolio")}</p>
+    </div>
+
+    <button type="button" id="btn-open-interview-sheet" class="btn btn-gold btn-full">
+      ${isScheduled ? "Reschedule Interview Invitation" : "Send Interview Invitation"}
+    </button>
+  `;
+
+  document.getElementById("btn-open-interview-sheet").addEventListener("click", () => {
+    openInterviewSheet(job, applicant);
+  });
+}
+
+function openInterviewSheet(job, applicant) {
+  document.getElementById("interview-sheet-subtitle").textContent =
+    `Invite ${applicant.name} to interview for ${job.title}.`;
+
+  const dateInput = document.getElementById("interview-date");
+  const timeInput = document.getElementById("interview-time");
+  const msgInput = document.getElementById("interview-message");
+
+  if (applicant.interview) {
+    dateInput.value = applicant.interview.date || "";
+    timeInput.value = applicant.interview.time || "";
+    msgInput.value = applicant.interview.message || "";
+  } else {
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().split("T")[0];
+    dateInput.value = tomorrow;
+    timeInput.value = "14:00";
+    msgInput.value = "";
+  }
+
+  document.getElementById("modal-interview-sheet").classList.remove("hidden");
+}
+
+function closeInterviewSheet() {
+  document.getElementById("modal-interview-sheet").classList.add("hidden");
+}
+
+function handleSendInterviewInvitation(e) {
+  e.preventDefault();
+
+  const job = appState.jobs.find((j) => j.id === activeEmployerJobId);
+  const applicant = job && (job.applicants || []).find((a) => a.id === activeApplicantId);
+  if (!job || !applicant) return;
+
+  const date = document.getElementById("interview-date").value;
+  const time = document.getElementById("interview-time").value;
+  const message = document.getElementById("interview-message").value.trim();
+
+  applicant.status = "Interview Scheduled";
+  applicant.interview = { date, time, message };
+
+  // Sync status & notification to the student side
+  if (applicant.isCurrentStudent || appState.appliedJobIds.includes(job.id)) {
+    appState.studentInterviews[job.id] = {
+      date,
+      time,
+      message,
+      company: job.company,
+      jobTitle: job.title
+    };
+  }
+
+  const notifMsg = `${job.company} invited you to an interview for "${job.title}" on ${date} at ${time}.${message ? ` Note: ${message}` : ""}`;
+  addAppNotification("student", "Interview Invitation", notifMsg, { date, time });
+
+  saveState(appState);
+  closeInterviewSheet();
+
+  showIosToast("Interview Notification Sent", `${applicant.name}'s status is now Interview Scheduled.`);
+  renderApplicantDetailPage(job.id, applicant.id);
 }
 
 // Simple HTML escape helper to prevent broken markup from user inputs

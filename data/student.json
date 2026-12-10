@@ -1,8 +1,25 @@
 {
   "studentProfile": {
     "name": "Alex Jordan",
+    "school": "Humber Polytechnic",
     "program": "Multimedia Design & Development",
+    "graduationYear": "Class of 2027",
+    "summary": "Front-end and UI/UX student passionate about accessible mobile interfaces, clean design systems, and interactive web prototypes.",
     "skills": ["HTML", "CSS", "JavaScript", "UI/UX Design", "Figma"],
+    "experience": [
+      {
+        "role": "Peer Digital Media Mentor",
+        "company": "Humber Lakeshore Media Lab",
+        "duration": "Sep 2026 - Present",
+        "details": "Guided first-year students with responsive CSS layouts, Figma wireframes, and accessibility reviews."
+      },
+      {
+        "role": "Freelance Web Designer",
+        "company": "Local Community Arts Collective",
+        "duration": "May 2026 - Aug 2026",
+        "details": "Designed and launched a mobile-friendly event calendar and artist directory."
+      }
+    ],
     "availableSkills": [
       "HTML",
       "CSS",
@@ -18,43 +35,6 @@
       "Testing"
     ]
   },
-  "grades": [
-    {
-      "code": "MMDD 201",
-      "title": "Interactive Web Development",
-      "term": "Fall 2026",
-      "percentage": 91,
-      "letter": "A+"
-    },
-    {
-      "code": "MMDD 204",
-      "title": "Mobile UX & Prototyping",
-      "term": "Fall 2026",
-      "percentage": 87,
-      "letter": "A"
-    },
-    {
-      "code": "MMDD 210",
-      "title": "Visual Systems & Layout",
-      "term": "Fall 2026",
-      "percentage": 84,
-      "letter": "A-"
-    },
-    {
-      "code": "MMDD 215",
-      "title": "Digital Storytelling & Media",
-      "term": "Fall 2026",
-      "percentage": 79,
-      "letter": "B+"
-    },
-    {
-      "code": "COMM 200",
-      "title": "Professional Portfolio Practice",
-      "term": "Fall 2026",
-      "percentage": 88,
-      "letter": "A"
-    }
-  ],
   "blackboardAssignments": [
     {
       "id": "bb-1",
